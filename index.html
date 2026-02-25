@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SplitSmart Ultimate</title>
+
+<!-- CSS -->
+<style>
+body{
+    font-family: -apple-system,BlinkMacSystemFont,sans-serif;
+    margin:0; padding:15px;
+    background: linear-gradient(135deg,#667eea,#764ba2);
+    color:white;
+}
+h1{text-align:center;}
+.card{
+    background:white; color:black;
+    border-radius:15px;
+    padding:15px; margin-bottom:15px;
+    box-shadow:0 5px 15px rgba(0,0,0,0.2);
+}
+input, select{
+    width:100%; padding:8px; margin:6px 0;
+    border-radius:8px; border:1px solid #ccc;
+}
+button{
+    width:100%; padding:10px; margin-top:8px;
+    border:none; border-radius:8px;
+    background:#667eea; color:white; font-weight:bold;
+}
+button:hover{opacity:0.9;}
+.member-tag{
+    display:inline-block; background:#e0e7ff;
+    padding:6px 12px; margin:4px; border-radius:20px;
+}
+.result{margin-top:8px;font-weight:bold;}
+.small{font-size:12px;color:gray;}
+ul{padding-left:15px;}
+canvas{background:white;border-radius:12px;margin-top:10px;}
+</style>
+</head>
+
+<body>
+
+<h1>💎 SplitSmart Ultimate</h1>
+
+<!-- 新增成員 -->
+<div class="card">
+<h3>新增 / 刪除成員</h3>
+<input type="text" id="memberName" placeholder="輸入名字">
+<button onclick="addMember()">新增成員</button>
+<div id="memberList"></div>
+</div>
+
+<!-- 新增開支 -->
+<div class="card">
+<h3>新增開支</h3>
+<label>誰付：</label>
+<select id="payer"></select>
+
+<label>金額：</label>
+<input type="number" id="amount">
+
+<label>原因：</label>
+<input type="text" id="reason">
+
+<label>AA 成員：</label>
+<div id="aaMembers"></div>
+
+<button onclick="addExpense()">新增開支</button>
+</div>
+
+<!-- 結算結果 -->
+<div class="card">
+<h3>結算結果</h3>
+<button onclick="calculate()">計算</button>
+<div id="result"></div>
+</div>
+
+<!-- 歷史紀錄 -->
+<div class="card">
+<h3>開支歷史</h3>
+<ul id="history"></ul>
+</div>
+
+<!-- 統計圖表 -->
+<div class="card">
+<h3>每人支出統計</h3>
+<canvas id="chart" width="300" height="300"></canvas>
+</div>
+
+<!-- 清空資料 -->
+<div class="card">
+<button onclick="resetAll()" style="background:red;">清空所有資料</button>
+</div>
+
+<!-- JS -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+let members = JSON.parse(localStorage.getItem("members")) || [];
+let expenses = JSON.parse(localStorage.getItem("expenses")) || [];
+
+function saveData(){
+    localStorage.setItem("members",JSON.stringify(members));
+    localStorage.setItem("expenses",JSON.stringify(expenses));
+}
+
+function addMember(){
+    const name=document.getElementById("memberName").value.trim();
+    if(name && !members.includes(name)){
+        members.push(name);
+        saveData();
+        updateUI();
+    }
+    document.getElementById("memberName").value="";
+}
+
+function removeMember(name){
+    if(confirm(`確定刪除 ${name} 嗎？`)){
+        members = members.filter(m=>m!==name);
+        expenses = expenses.filter(e=>!e.aaList.includes(name) && e.payer!==name);
+        saveData();
+        updateUI();
+    }
+}
+
+function updateUI(){
+    const memberList=document.getElementById("memberList");
+    const payerSelect=document.getElementById("payer");
+    const aaDiv=document.getElementById("aaMembers");
+    const history=document.getElementById("history");
+
+    memberList.innerHTML="";
+    payerSelect.innerHTML="";
+    aaDiv.innerHTML="";
+    history.innerHTML="";
+
+    members.forEach(name=>{
+        memberList.innerHTML+=`<span class="member-tag">${name} <button onclick="removeMember('${name}')">X</button></span>`;
+        payerSelect.innerHTML+=`<option value="${name}">${name}</option>`;
+        aaDiv.innerHTML+=`<label><input type="checkbox" value="${name}">${name}</label><br>`;
+    });
+
+    expenses.forEach(e=>{
+        history.innerHTML+=`<li>${e.payer}付$${e.amount.toFixed(2)} (${e.reason}) -> ${e.aaList.join(', ')}</li>`;
+    });
+
+    updateChart();
+}
+
+function addExpense(){
+    const payer=document.getElementById("payer").value;
+    const amount=parseFloat(document.getElementById("amount").value);
+    const reason=document.getElementById("reason").value;
+    const checked=document.querySelectorAll("#aaMembers input:checked");
+    let aaList=[]; checked.forEach(cb=>aaList.push(cb.value));
+    if(!payer || !amount || aaList.length===0){alert("請填寫完整資料"); return;}
+    expenses.push({payer,amount,reason,aaList});
+    saveData();
+    document.getElementById("amount").value="";
+    document.getElementById("reason").value="";
+    checked.forEach(cb=>cb.checked=false);
+    updateUI();
+}
+
+function calculate(){
+    let balance={}; members.forEach(m=>balance[m]=0);
+    expenses.forEach(e=>{
+        const share=e.amount/e.aaList.length;
+        e.aaList.forEach(p=>balance[p]-=share);
+        balance[e.payer]+=e.amount;
+    });
+    const resultDiv=document.getElementById("result");
+    resultDiv.innerHTML="";
+    let creditors=[],debtors=[];
+    for(let p in balance){
+        if(balance[p]>0) creditors.push({name:p,amount:balance[p]});
+        else if(balance[p]<0) debtors.push({name:p,amount:-balance[p]});
+    }
+    creditors.forEach(c=>{
+        debtors.forEach(d=>{
+            if(d.amount>0){
+                const pay=Math.min(c.amount,d.amount);
+                if(pay>0){
+                    resultDiv.innerHTML+=`<div class="result">${d.name} ➜ ${c.name} ：$${pay.toFixed(2)}</div>`;
+                    c.amount-=pay; d.amount-=pay;
+                }
+            }
+        });
+    });
+}
+
+function resetAll(){
+    if(confirm("確定清空所有資料？")){
+        localStorage.clear();
+        members=[]; expenses=[];
+        updateUI();
+        document.getElementById("result").innerHTML="";
+    }
+}
+
+function updateChart(){
+    const ctx=document.getElementById("chart").getContext("2d");
+    let data=[]; let labels=[];
+    members.forEach(m=>{
+        let total=0;
+        expenses.forEach(e=>{
+            if(e.payer===m) total+=e.amount;
+        });
+        labels.push(m); data.push(total.toFixed(2));
+    });
+    if(window.myChart) window.myChart.destroy();
+    window.myChart=new Chart(ctx,{
+        type:'pie',
+        data:{labels, datasets:[{label:'總支出',data,backgroundColor:['#667eea','#764ba2','#ff7f50','#00bfff','#32cd32','#ff69b4']}]},
+        options:{responsive:true}
+    });
+}
+
+updateUI();
+</script>
+</body>
+</html>
